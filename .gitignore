@@ -1,0 +1,19 @@
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+*.egg-info/
+dist/
+build/
+.pytest_cache/
+
+# Do NOT commit extracted app bytes or any captured sensor secrets
+com.abbott.*.zip
+*.apk
+*.so
+*.dex
+secrets.yaml
+*.secrets
+
+# Local-only: vendored GPL reference sources (provenance, not redistributed)
+docs/reference-src/
