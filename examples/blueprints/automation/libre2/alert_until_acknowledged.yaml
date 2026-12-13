@@ -1,0 +1,134 @@
+blueprint:
+  name: Alert until acknowledged
+  description: >
+    Repeats a notification while a problem sensor is on, until somebody
+    acknowledges it. Checks every minute instead of waiting for a change, so a
+    restart of Home Assistant or a missed change cannot swallow the alert.
+
+
+    An acknowledgement only silences the current alert, and only for a while: if the
+    problem is still there after the quiet period, the alert comes back. A problem
+    sensor that is unavailable or missing also alerts. There is no "all clear"
+    message.
+  domain: automation
+  homeassistant:
+    min_version: "2026.10.0"
+  input:
+    problem:
+      name: Problem sensor
+      description: Alerts while this binary sensor is on, unavailable or missing.
+      selector:
+        entity:
+          filter:
+            - domain: binary_sensor
+    acknowledge:
+      name: Acknowledge button
+      description: >
+        An input button helper for this alert only. Pressing it is the
+        acknowledgement.
+      selector:
+        entity:
+          filter:
+            - domain: input_button
+    ack_action:
+      name: Notification action ID
+      description: >
+        Identifier of the Acknowledge button in a companion app notification, for
+        example PET_ACK_LOW. Must be different for every alert.
+      selector:
+        text:
+    title:
+      name: Title
+      selector:
+        text:
+    message:
+      name: Message
+      description: May contain a template.
+      selector:
+        template:
+    repeat_minutes:
+      name: Repeat every
+      description: >
+        Also the longest delay before a new problem is reported, if it starts
+        right after the previous notification.
+      default: 5
+      selector:
+        number:
+          min: 1
+          max: 60
+          unit_of_measurement: minutes
+    quiet_minutes:
+      name: Quiet after acknowledging
+      default: 30
+      selector:
+        number:
+          min: 5
+          max: 240
+          unit_of_measurement: minutes
+    notify:
+      name: How to notify
+      description: >
+        The actions that deliver the alert. They can use the variables
+        alert_title, alert_message and alert_ack_action.
+      selector:
+        action:
+
+# Parallel, so that a notification service that hangs cannot block the next one.
+mode: parallel
+max: 10
+max_exceeded: silent
+
+triggers:
+  # Every minute, at second 30. Sensors that update on the minute are done by then.
+  - trigger: time_pattern
+    seconds: 30
+    id: check
+  - trigger: state
+    entity_id: !input problem
+    to: "on"
+    id: check
+  - trigger: event
+    event_type: mobile_app_notification_action
+    event_data:
+      action: !input ack_action
+    id: acknowledge
+
+variables:
+  problem: !input problem
+  acknowledge: !input acknowledge
+  repeat_minutes: !input repeat_minutes
+  quiet_minutes: !input quiet_minutes
+
+conditions:
+  - condition: template
+    value_template: >
+      {% set t = as_timestamp(now()) %}
+      {% set entity = states[problem] %}
+      {% set since = as_timestamp(entity.last_changed) if entity else 0 %}
+      {% set alerting = entity is none or entity.state == 'on'
+         or (entity.state != 'off' and t - since >= 120) %}
+      {% set pressed = as_timestamp(states(acknowledge), 0) %}
+      {% set quiet = pressed >= since and t < pressed + quiet_minutes * 60 %}
+      {% set last = as_timestamp(this.attributes.last_triggered, 0) if this else 0 %}
+      {{ trigger.id == 'acknowledge' or
+         (alerting and not quiet and t - last >= repeat_minutes * 60 - 5) }}
+
+actions:
+  - choose:
+      - conditions:
+          - condition: trigger
+            id: acknowledge
+        sequence:
+          - action: input_button.press
+            target:
+              entity_id: !input acknowledge
+    default:
+      - variables:
+          alert_ack_action: !input ack_action
+          alert_title: !input title
+          details: !input message
+          alert_message: >
+            {% if not is_state(problem, 'on') %}{{ problem }} is
+            {{ states(problem) }}, so this alert cannot be evaluated.
+            {% endif %}{{ details }}
+      - sequence: !input notify

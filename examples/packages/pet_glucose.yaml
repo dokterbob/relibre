@@ -1,0 +1,504 @@
+# Glucose alerts for a pet with a Libre 2 sensor. Read ../README.md before using this.
+#
+# Not a medical device. Every number under "settings" is a starting point to agree
+# with your vet, not a medical recommendation.
+
+# ---------------------------------------------------------------------------------
+# Helpers
+# ---------------------------------------------------------------------------------
+
+input_text:
+  # The glucose entity to watch, for example sensor.3mh000xxxxx_glucose. Entity IDs
+  # contain the serial number, so change this every time you place a new sensor.
+  pet_glucose_source:
+    name: Pet glucose source entity
+    icon: mdi:link-variant
+
+input_datetime:
+  # Set by the scripts below. Correct them by hand if you logged something late.
+  pet_last_food:
+    name: Pet last food
+    icon: mdi:food-drumstick
+    has_date: true
+    has_time: true
+  pet_last_insulin:
+    name: Pet last insulin
+    icon: mdi:needle
+    has_date: true
+    has_time: true
+
+input_button:
+  pet_ack_low:
+    name: Acknowledge glucose low
+    icon: mdi:bell-check
+  pet_ack_heading_low:
+    name: Acknowledge glucose heading low
+    icon: mdi:bell-check
+  pet_ack_not_recovering:
+    name: Acknowledge glucose not recovering
+    icon: mdi:bell-check
+  pet_ack_dropping_again:
+    name: Acknowledge glucose dropping again
+    icon: mdi:bell-check
+  pet_ack_no_data:
+    name: Acknowledge glucose no data
+    icon: mdi:bell-check
+
+# ---------------------------------------------------------------------------------
+# Scripts: logging and notifying
+# ---------------------------------------------------------------------------------
+
+script:
+  pet_log_food:
+    alias: Log pet food
+    icon: mdi:food-drumstick
+    sequence:
+      - action: input_datetime.set_datetime
+        target:
+          entity_id: input_datetime.pet_last_food
+        data:
+          timestamp: "{{ as_timestamp(now()) }}"
+
+  pet_log_insulin:
+    alias: Log pet insulin
+    icon: mdi:needle
+    sequence:
+      - action: input_datetime.set_datetime
+        target:
+          entity_id: input_datetime.pet_last_insulin
+        data:
+          timestamp: "{{ as_timestamp(now()) }}"
+
+  # Every alert goes through here. Run "Test pet alert" after changing it.
+  pet_notify:
+    alias: Send pet alert
+    mode: parallel
+    max: 20
+    fields:
+      title:
+        required: true
+        selector:
+          text:
+      message:
+        required: true
+        selector:
+          text:
+      ack_action:
+        selector:
+          text:
+    sequence:
+      - action: persistent_notification.create
+        data:
+          title: "{{ title }}"
+          message: "{{ message }}"
+          notification_id: "{{ ack_action | default('pet_alert', true) | lower }}"
+      # CHANGE THIS: the notification above only shows inside Home Assistant and
+      # makes no sound. Uncomment and fill in your phone; repeat for every phone.
+      # - action: notify.mobile_app_your_phone
+      #   continue_on_error: true
+      #   data:
+      #     title: "{{ title }}"
+      #     message: "{{ message }}"
+      #     data:
+      #       tag: "{{ ack_action | default('pet_alert', true) }}"
+      #       actions:
+      #         - action: "{{ ack_action | default('NONE', true) }}"
+      #           title: Acknowledge
+      #       # Android: ring even when the phone is silent.
+      #       ttl: 0
+      #       priority: high
+      #       channel: alarm_stream
+      #       # iPhone: critical alert, also when the phone is muted.
+      #       push:
+      #         interruption-level: critical
+
+  pet_test_alert:
+    alias: Test pet alert
+    icon: mdi:bell-ring
+    sequence:
+      - action: script.pet_notify
+        data:
+          title: Pet glucose test
+          message: This is a test. Did every phone make a sound?
+          ack_action: PET_TEST
+
+# ---------------------------------------------------------------------------------
+# The tracker: reads the sensor every minute and works out all alert conditions
+# ---------------------------------------------------------------------------------
+
+template:
+  - triggers:
+      - trigger: time_pattern
+        minutes: "/1"
+    variables:
+      # ============================= SETTINGS ======================================
+      # Starting points to agree with your vet, not medical recommendations.
+      # All glucose values are in "unit". For mmol/L, divide these numbers by 18.
+      settings:
+        unit: mg/dL # or mmol/L
+        low_level: 70 # alert at or below this, and when heading for it
+        recovered_level: 90 # a low is over once glucose is back at this level
+        horizon_minutes: 45 # how far ahead to look (30 to 60)
+        trend_minutes: 60 # how much history the projection uses (45 to 120)
+        food_check_minutes: 15 # after food: when glucose should be rising
+        food_min_rise: 9 # and by how much, since the food was logged
+        drop_after_recovery: 25 # a fall this large after a low counts as dropping again
+        drop_only_below: 150 # ignore such a fall while glucose is above this
+        watch_hours: 8 # how long after a low to watch for a new drop
+        insulin_active_hours: 12 # how long a logged dose may still be working
+        no_data_minutes: 15 # alert after this long without a reading
+      # =============================================================================
+      calc: >
+        {%- macro slope(points) -%}
+          {%- set x0 = points | map(attribute=0) | average -%}
+          {%- set y0 = points | map(attribute=1) | average -%}
+          {%- set ns = namespace(xy=0, xx=0) -%}
+          {%- for x, y in points -%}
+            {%- set ns.xy = ns.xy + (x - x0) * (y - y0) -%}
+            {%- set ns.xx = ns.xx + (x - x0) ** 2 -%}
+          {%- endfor -%}
+          {{ ns.xy / ns.xx * 60 if ns.xx > 0 else 0 }}
+        {%- endmacro -%}
+        {%- macro show(mgdl) -%}
+          {{ mgdl | round(0) | int }} mg/dL ({{ (mgdl / 18) | round(1) }} mmol/L)
+        {%- endmacro -%}
+        {#- An input_datetime that was never set reads as midnight: not a log entry. -#}
+        {%- macro logged(entity) -%}
+          {%- set ts = state_attr(entity, 'timestamp') -%}
+          {%- if ts is number and (ts | as_datetime | as_local).strftime('%H%M%S') != '000000' -%}
+            {{ ts }}
+          {%- endif -%}
+        {%- endmacro -%}
+
+        {%- set me = 'sensor.pet_glucose_status' -%}
+        {%- set t = as_timestamp(now()) -%}
+
+        {#- Everything below is in mg/dL. -#}
+        {%- set k = {'mg/dL': 1, 'mmol/L': 18}.get(settings.unit, 1) -%}
+        {%- set low = settings.low_level * k -%}
+        {%- set recovered = settings.recovered_level * k -%}
+        {%- set settings_ok = settings.unit in ('mg/dL', 'mmol/L')
+              and 36 <= low <= 180 and low < recovered <= 270
+              and 0 < settings.food_min_rise * k <= 54
+              and 0 < settings.drop_after_recovery * k <= 108
+              and settings.drop_only_below * k > recovered
+              and 15 <= settings.horizon_minutes <= 90
+              and 45 <= settings.trend_minutes <= 120
+              and 5 <= settings.food_check_minutes <= 60
+              and 0 < settings.no_data_minutes <= 60 -%}
+
+        {#- Read the source. -#}
+        {%- set source = states('input_text.pet_glucose_source') | trim | lower -%}
+        {%- set entity = states[source] if source is match('sensor\\.[a-z0-9_]+$') else none -%}
+        {%- set unit = entity.attributes.get('unit_of_measurement') if entity else none -%}
+        {%- set factor = {'mg/dL': 1, 'mmol/L': 18}.get(unit) -%}
+        {%- set ts = as_timestamp(entity.last_reported) | round(0) | int if entity else 0 -%}
+        {%- set valid = entity is not none and factor is not none
+              and is_number(entity.state) and entity.state | float > 0
+              and t - ts <= 300 -%}
+
+        {#- Keep recent readings. Start again when the source changes: two sensors
+            do not read alike, so a jump between them is not a trend. -#}
+        {%- set same = state_attr(me, 'source') == source -%}
+        {%- set known = (state_attr(me, 'samples') or []) if same else [] -%}
+        {%- set known = known | selectattr(0, 'le', t + 60) | list -%}
+        {%- set is_new = valid and (known | count == 0 or ts > known[-1][0]) -%}
+        {%- if is_new -%}
+          {%- set known = known + [[ts, (entity.state | float * factor) | round(1)]] -%}
+        {%- endif -%}
+        {#- The window ends at the last reading, not now: otherwise it would empty during
+            an outage and "heading low" would go off by itself. -#}
+        {%- set samples = known | selectattr(0, 'ge', known[-1][0] - settings.trend_minutes * 60)
+              | list if known else [] -%}
+        {%- set have = samples | count > 0 -%}
+        {%- set age = t - samples[-1][0] if have else none -%}
+        {%- set glucose = samples[-1][1] if have else none -%}
+        {%- set smooth = samples[-3:] | selectattr(0, 'ge', samples[-1][0] - 300)
+              | map(attribute=1) | average if have else none -%}
+
+        {#- Least-squares slope in mg/dL per minute: long for the projection, short to
+            see whether glucose is falling right now. The projection waits until three
+            quarters of its window is filled: shorter histories give false alarms. -#}
+        {%- set ready = samples | count >= 10
+              and samples[-1][0] - samples[0][0] >= settings.trend_minutes * 45 -%}
+        {%- set rate = slope(samples) | float if ready else none -%}
+        {%- set last20 = samples | selectattr(0, 'ge', samples[-1][0] - 1200) | list if have else [] -%}
+        {%- set rate20 = slope(last20) | float if last20 | count >= 5 else none -%}
+        {%- set projected = smooth + rate * settings.horizon_minutes if ready else none -%}
+
+        {#- Without new readings the alerts keep their last answer for an hour. After
+            that only "no data" is left, which is on by then. -#}
+        {%- set usable = have and age <= 3600 -%}
+
+        {#- Low and heading low are separate alerts, never on together: acknowledging
+            "heading low" must not silence the low itself. Once on, each needs 10 mg/dL
+            extra to go off. -#}
+        {%- set was_low = same and state_attr(me, 'low') is true -%}
+        {%- set was_heading = same and state_attr(me, 'heading_low') is true -%}
+        {%- set is_low = usable and (glucose <= low or (was_low and smooth <= low + 10)) -%}
+        {%- set level = low + (10 if was_heading else 0) -%}
+        {%- set heading_low = usable and not is_low and (glucose <= level
+              or (ready and rate < 0 and projected <= level)
+              or (not ready and was_heading and glucose < recovered)) -%}
+
+        {#- Follow one low from its start until glucose is back at the recovered level,
+            and after that remember the highest value since. -#}
+        {%- set low_since = state_attr(me, 'low_since') -%}
+        {%- set last_low = state_attr(me, 'last_low') -%}
+        {%- set recovered_at = state_attr(me, 'recovered_at') -%}
+        {%- set peak = state_attr(me, 'peak') if same else none -%}
+        {%- if is_new and glucose <= low -%}
+          {%- if low_since is none or recovered_at is not none -%}
+            {%- set low_since = ts -%}
+          {%- endif -%}
+          {%- set last_low = ts -%}
+          {%- set recovered_at = none -%}
+          {%- set peak = none -%}
+        {%- elif is_new and low_since is not none and recovered_at is none
+              and smooth >= recovered -%}
+          {%- set recovered_at = ts -%}
+          {%- set peak = smooth -%}
+        {%- elif is_new and recovered_at is not none -%}
+          {%- set peak = [peak or smooth, smooth] | max -%}
+        {%- endif -%}
+
+        {#- Not recovering: food logged for this low, the time is up, and no proof of a
+            rise. Missing readings count as no proof. -#}
+        {%- set food = logged('input_datetime.pet_last_food') | float(none) -%}
+        {%- set food_minutes = (t - food) / 60 if food else none -%}
+        {%- set food_for_low = food is not none and low_since is not none
+              and recovered_at is none and food >= low_since - 1800 -%}
+        {%- set at_food = samples | selectattr(0, 'ge', food - 300)
+              | selectattr(0, 'le', food + 120) | map(attribute=1) | list if food else [] -%}
+        {%- set rise = smooth - average(at_food) if have and at_food else none -%}
+        {%- set not_recovering = food_for_low
+              and settings.food_check_minutes <= food_minutes <= 240
+              and (not have or age > 300 or rise is none or rise < settings.food_min_rise * k) -%}
+
+        {#- Dropping again. Insulin counts as possibly active unless a log entry from
+            the past day says otherwise, so a missing entry cannot hide a drop. -#}
+        {%- set insulin = logged('input_datetime.pet_last_insulin') | float(none) -%}
+        {%- set insulin_hours = (t - insulin) / 3600 if insulin else none -%}
+        {%- set insulin_active = insulin_hours is none or insulin_hours >= 24
+              or insulin_hours < settings.insulin_active_hours -%}
+        {%- set was_dropping = same and state_attr(me, 'dropping_again') is true -%}
+        {%- set dropping_again = usable and recovered_at is not none and peak is not none
+              and t - last_low <= settings.watch_hours * 3600
+              and peak - smooth >= settings.drop_after_recovery * k
+              and smooth <= settings.drop_only_below * k
+              and (rate20 is none or rate20 < (0.3 if was_dropping else 0))
+              and insulin_active -%}
+
+        {#- No data. -#}
+        {%- if not settings_ok -%}
+          {%- set reason = 'The settings in pet_glucose.yaml are not valid' -%}
+        {%- elif have and age <= settings.no_data_minutes * 60 -%}
+          {%- set reason = '' -%}
+        {%- elif entity is none -%}
+          {%- set reason = 'The source entity is not set or does not exist' -%}
+        {%- elif factor is none and entity.state not in ('unknown', 'unavailable') -%}
+          {%- set reason = 'The source entity is not in mg/dL or mmol/L' -%}
+        {%- else -%}
+          {%- set reason = 'The sensor gives no readings' -%}
+        {%- endif -%}
+
+        {%- set status = 'no data' if reason
+              else 'low' if is_low
+              else 'not recovering' if not_recovering
+              else 'dropping again' if dropping_again
+              else 'heading low' if heading_low
+              else 'waiting for a reading' if age > 300
+              else 'trend not ready' if not ready
+              else 'ok' -%}
+        {%- set summary -%}
+          {%- if have -%}
+            Last reading {{ show(glucose) }}, {{ (age / 60) | round(0) | int }} min ago.
+            {%- if ready %} Changing {{ '%+.1f' | format(rate) }} mg/dL ({{ '%+.2f' | format(rate / 18) }} mmol/L) per minute.{% endif -%}
+            {%- if ready and rate < 0 and projected > 0 %} At that rate about {{ show(projected) }} in {{ settings.horizon_minutes }} min.{% endif -%}
+          {%- else -%}
+            No reading yet.
+          {%- endif -%}
+        {%- endset -%}
+
+        {{ {
+          'status': status,
+          'summary': summary | string,
+          'reason': reason,
+          'low': is_low,
+          'heading_low': heading_low,
+          'not_recovering': not_recovering,
+          'dropping_again': dropping_again,
+          'no_data': reason != '',
+          'glucose': glucose,
+          'rate': rate | round(2) if ready else none,
+          'projected': projected | round(0) if ready else none,
+          'rise_since_food': rise | round(0) if rise is not none else none,
+          'insulin_may_be_active': insulin_active,
+          'low_since': low_since,
+          'last_low': last_low,
+          'recovered_at': recovered_at,
+          'peak': peak | round(1) if peak is not none else none,
+          'source': source,
+          'samples': samples,
+          'updated': t | round(0) | int,
+        } }}
+    sensor:
+      # The state is a short text. "ok" means: recent readings, enough history for the
+      # projection, and no alert. Attribute values are in mg/dL and Unix timestamps.
+      - name: Pet glucose status
+        unique_id: pet_glucose_status
+        default_entity_id: sensor.pet_glucose_status
+        icon: mdi:paw
+        state: "{{ calc.status }}"
+        attributes:
+          summary: "{{ calc.summary }}"
+          reason: "{{ calc.reason }}"
+          low: "{{ calc.low }}"
+          heading_low: "{{ calc.heading_low }}"
+          not_recovering: "{{ calc.not_recovering }}"
+          dropping_again: "{{ calc.dropping_again }}"
+          no_data: "{{ calc.no_data }}"
+          glucose: "{{ calc.glucose }}"
+          rate: "{{ calc.rate }}"
+          projected: "{{ calc.projected }}"
+          rise_since_food: "{{ calc.rise_since_food }}"
+          insulin_may_be_active: "{{ calc.insulin_may_be_active }}"
+          low_since: "{{ calc.low_since }}"
+          last_low: "{{ calc.last_low }}"
+          recovered_at: "{{ calc.recovered_at }}"
+          peak: "{{ calc.peak }}"
+          source: "{{ calc.source }}"
+          samples: "{{ calc.samples }}"
+          updated: "{{ calc.updated }}"
+
+  # If the tracker is missing or broken these are unavailable, never "off", and the
+  # alerts below report that after two minutes.
+  - binary_sensor:
+      - name: Pet glucose low
+        unique_id: pet_glucose_low
+        default_entity_id: binary_sensor.pet_glucose_low
+        device_class: problem
+        availability: "{{ state_attr('sensor.pet_glucose_status', 'low') is boolean }}"
+        state: "{{ state_attr('sensor.pet_glucose_status', 'low') }}"
+      - name: Pet glucose heading low
+        unique_id: pet_glucose_heading_low
+        default_entity_id: binary_sensor.pet_glucose_heading_low
+        device_class: problem
+        availability: "{{ state_attr('sensor.pet_glucose_status', 'heading_low') is boolean }}"
+        state: "{{ state_attr('sensor.pet_glucose_status', 'heading_low') }}"
+      - name: Pet glucose not recovering
+        unique_id: pet_glucose_not_recovering
+        default_entity_id: binary_sensor.pet_glucose_not_recovering
+        device_class: problem
+        availability: "{{ state_attr('sensor.pet_glucose_status', 'not_recovering') is boolean }}"
+        state: "{{ state_attr('sensor.pet_glucose_status', 'not_recovering') }}"
+      - name: Pet glucose dropping again
+        unique_id: pet_glucose_dropping_again
+        default_entity_id: binary_sensor.pet_glucose_dropping_again
+        device_class: problem
+        availability: "{{ state_attr('sensor.pet_glucose_status', 'dropping_again') is boolean }}"
+        state: "{{ state_attr('sensor.pet_glucose_status', 'dropping_again') }}"
+      - name: Pet glucose no data
+        unique_id: pet_glucose_no_data
+        default_entity_id: binary_sensor.pet_glucose_no_data
+        device_class: problem
+        availability: "{{ state_attr('sensor.pet_glucose_status', 'updated') is number }}"
+        # Also on when the tracker itself stopped updating.
+        state: >
+          {{ state_attr('sensor.pet_glucose_status', 'no_data') is not false
+             or as_timestamp(now()) - state_attr('sensor.pet_glucose_status', 'updated') > 900 }}
+
+# ---------------------------------------------------------------------------------
+# Alerts. "initial_state: true" switches them back on after every restart.
+# ---------------------------------------------------------------------------------
+
+automation:
+  - id: pet_glucose_alert_low
+    alias: "Pet glucose alert: low"
+    initial_state: true
+    use_blueprint:
+      path: libre2/alert_until_acknowledged.yaml
+      input:
+        problem: binary_sensor.pet_glucose_low
+        acknowledge: input_button.pet_ack_low
+        ack_action: PET_ACK_LOW
+        title: Glucose low
+        message: "{{ state_attr('sensor.pet_glucose_status', 'summary') }}"
+        repeat_minutes: 5
+        quiet_minutes: 15
+        notify: &notify
+          - action: script.pet_notify
+            data:
+              title: "{{ alert_title }}"
+              message: "{{ alert_message }}"
+              ack_action: "{{ alert_ack_action }}"
+
+  - id: pet_glucose_alert_heading_low
+    alias: "Pet glucose alert: heading low"
+    initial_state: true
+    use_blueprint:
+      path: libre2/alert_until_acknowledged.yaml
+      input:
+        problem: binary_sensor.pet_glucose_heading_low
+        acknowledge: input_button.pet_ack_heading_low
+        ack_action: PET_ACK_HEADING_LOW
+        title: Glucose heading low
+        message: "{{ state_attr('sensor.pet_glucose_status', 'summary') }}"
+        repeat_minutes: 5
+        quiet_minutes: 30
+        notify: *notify
+
+  - id: pet_glucose_alert_not_recovering
+    alias: "Pet glucose alert: not recovering"
+    initial_state: true
+    use_blueprint:
+      path: libre2/alert_until_acknowledged.yaml
+      input:
+        problem: binary_sensor.pet_glucose_not_recovering
+        acknowledge: input_button.pet_ack_not_recovering
+        ack_action: PET_ACK_NOT_RECOVERING
+        title: No recovery seen after food
+        message: >
+          Food was logged at
+          {{ states('input_datetime.pet_last_food') | as_timestamp(0) | timestamp_custom('%H:%M') }}
+          and no clear rise was seen since.
+          {{ state_attr('sensor.pet_glucose_status', 'summary') }}
+        repeat_minutes: 5
+        quiet_minutes: 15
+        notify: *notify
+
+  - id: pet_glucose_alert_dropping_again
+    alias: "Pet glucose alert: dropping again"
+    initial_state: true
+    use_blueprint:
+      path: libre2/alert_until_acknowledged.yaml
+      input:
+        problem: binary_sensor.pet_glucose_dropping_again
+        acknowledge: input_button.pet_ack_dropping_again
+        ack_action: PET_ACK_DROPPING_AGAIN
+        title: Glucose dropping again after a low
+        message: >
+          Insulin may still be active.
+          {{ state_attr('sensor.pet_glucose_status', 'summary') }}
+        repeat_minutes: 10
+        quiet_minutes: 30
+        notify: *notify
+
+  - id: pet_glucose_alert_no_data
+    alias: "Pet glucose alert: no data"
+    initial_state: true
+    use_blueprint:
+      path: libre2/alert_until_acknowledged.yaml
+      input:
+        problem: binary_sensor.pet_glucose_no_data
+        acknowledge: input_button.pet_ack_no_data
+        ack_action: PET_ACK_NO_DATA
+        title: No glucose data
+        message: >
+          The glucose alerts are blind.
+          {{ state_attr('sensor.pet_glucose_status', 'reason')
+             or 'The status sensor does not update' }}.
+          {{ state_attr('sensor.pet_glucose_status', 'summary') }}
+        repeat_minutes: 15
+        quiet_minutes: 60
+        notify: *notify

@@ -22,7 +22,7 @@ phone app on real hardware.
 
 ## 1. Enable streaming and collect the values
 
-Follow Step 1 of the [integration README](../ha-libre2/README.md). Then disconnect or
+Follow Step 1 of the [README](../README.md). Then disconnect or
 uninstall the app you used, so it does not hold the connection or use up unlock counts.
 
 - **PASS:** you have all the values, and patchInfo byte 2 is `30`-`38`.

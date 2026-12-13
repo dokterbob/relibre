@@ -1,0 +1,49 @@
+name: Bug report
+description: Something does not work
+body:
+  - type: markdown
+    attributes:
+      value: |
+        **This page is public.** Do not post the sensor UID, patch info, unlock code, MAC
+        address, serial number or FRAM dump. Entity IDs contain the serial number, so
+        check logs and screenshots too. The diagnostics file leaves all of these out.
+
+        For a health emergency, contact a vet or doctor. Nobody here can help with that.
+  - type: textarea
+    id: problem
+    attributes:
+      label: What happened, and what did you expect?
+    validations:
+      required: true
+  - type: input
+    id: versions
+    attributes:
+      label: Versions
+      placeholder: Home Assistant 2026.12.2, this integration 0.1.0
+    validations:
+      required: true
+  - type: input
+    id: sensor
+    attributes:
+      label: Sensor
+      description: The product name on the box and the country where you bought it.
+    validations:
+      required: true
+  - type: input
+    id: bluetooth
+    attributes:
+      label: Bluetooth
+      placeholder: ESP32 with ESPHome Bluetooth Proxy, or the adapter of the host
+  - type: textarea
+    id: diagnostics
+    attributes:
+      label: Diagnostics
+      description: >
+        Settings > Devices & services > FreeStyle Libre 2 > three dots >
+        Download diagnostics. Drag the file here.
+  - type: textarea
+    id: log
+    attributes:
+      label: Log
+      description: Debug log of custom_components.libre2, without the values listed above.
+      render: text

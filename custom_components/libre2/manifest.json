@@ -7,13 +7,15 @@
       "service_uuid": "0000fde3-0000-1000-8000-00805f9b34fb"
     }
   ],
+  "categories": ["health_wellbeing"],
   "codeowners": ["@dokterbob"],
   "config_flow": true,
+  "connectivity": ["bluetooth"],
   "dependencies": ["bluetooth_adapters"],
-  "documentation": "https://github.com/dokterbob/ha-libre2",
+  "documentation": "https://github.com/dokterbob/relibre",
   "integration_type": "device",
   "iot_class": "local_push",
-  "issue_tracker": "https://github.com/dokterbob/ha-libre2/issues",
-  "requirements": ["libre2-ble==0.1.0"],
+  "issue_tracker": "https://github.com/dokterbob/relibre/issues",
+  "requirements": ["libre2-ble@https://github.com/dokterbob/relibre/archive/979925a96a0c0a7c23bdbbfeae2e64b5a6c1b054.zip#subdirectory=libre2-ble"],
   "version": "0.1.0"
 }

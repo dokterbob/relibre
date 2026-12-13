@@ -1,29 +1,65 @@
+# The hassfest and HACS actions are thin wrappers around a container image that is
+# not pinned, so they always check against the current rules.
 name: CI
 
 on:
   push:
+    branches: [main]
   pull_request:
+  release:
+    types: [published]
+  schedule:
+    - cron: "17 4 * * 1"
+  workflow_dispatch:
+
+permissions:
+  contents: read
 
 jobs:
-  libre2-ble:
-    name: libre2-ble (protocol library)
+  library:
     runs-on: ubuntu-latest
     strategy:
       matrix:
-        python-version: ["3.11", "3.12", "3.13"]
+        python-version: ["3.10", "3.11", "3.12", "3.13", "3.14"]
     steps:
-      - uses: actions/checkout@v4
-      - uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
       - name: Test
         working-directory: libre2-ble
         run: uv run --locked --python ${{ matrix.python-version }} pytest -q
 
-  ha-libre2:
-    name: ha-libre2 (integration)
+  integration:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
-      - uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+      - name: Lint
+        run: uvx ruff@0.17.7 check custom_components tests
       - name: Test
-        working-directory: ha-libre2
         run: uv run --locked --python 3.14 pytest -q
+      - name: Release tag matches manifest.json
+        if: github.event_name == 'release'
+        env:
+          TAG: ${{ github.event.release.tag_name }}
+        run: test "${TAG#v}" = "$(jq -r .version custom_components/libre2/manifest.json)"
+
+  hassfest:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: home-assistant/actions/hassfest@07f46fd2e19967768b5fd3000f91f857452b767c # 2026.11.0
+
+  hacs:
+    runs-on: ubuntu-latest
+    steps:
+      # No "ignore": the catalog does not accept skipped checks.
+      - uses: hacs/action@9e9565e68f5a70d874202871f4c4064d23814235 # master, 2026-10-18
+        with:
+          category: integration
+          comment: "false"

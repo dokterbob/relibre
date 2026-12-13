@@ -50,7 +50,7 @@ GATT UUIDs are exported as `SERVICE_UUID` (`FDE3`), `WRITE_CHAR_UUID` (`F001`),
 ## Getting the per-sensor values
 
 You need the UID, the patchInfo read when streaming was enabled, the unlock code and the BLE
-MAC. See the [integration README](../ha-libre2/README.md) for what is known about obtaining
+MAC. See the [integration README](../README.md) for what is known about obtaining
 them.
 
 ## mg/dL calibration needs FRAM
