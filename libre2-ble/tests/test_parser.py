@@ -66,6 +66,14 @@ def test_trend_minute_ids():
     assert packet.history[1].minute_id == ((wear - 2) // 15) * 15 - 15
 
 
+def test_history_minute_id_truncates_toward_zero():
+    # Regression (G2): wear_time=1 -> (1-2)/15 truncates to 0, not Python's floor -1.
+    records = [pack_record(120, 7000, 100) for _ in range(10)]
+    packet = parse_packet(build_packet(records, 1))
+    assert packet.history[0].minute_id == 0
+    assert packet.history[1].minute_id == -15
+
+
 def test_error_sample_has_no_value():
     records = [pack_record(0, 0, 0) for _ in range(10)]  # raw==0 => error
     packet = parse_packet(build_packet(records, 500))

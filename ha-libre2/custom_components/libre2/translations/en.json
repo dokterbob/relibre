@@ -1,0 +1,55 @@
+{
+  "config": {
+    "flow_title": "{name}",
+    "step": {
+      "user": {
+        "title": "FreeStyle Libre 2 sensor",
+        "description": "Enter the per-sensor values captured when you enabled BLE streaming over NFC (e.g. with Juggluco). Address: {address}. These are stored only in this device's configuration.",
+        "data": {
+          "address": "BLE MAC address",
+          "name": "Name",
+          "uid": "Sensor UID (hex, 8 bytes)",
+          "patch_info": "Patch info (hex, 6 bytes)",
+          "unlock_code": "Streaming unlock code",
+          "unlock_count": "Unlock count",
+          "fram": "Encrypted FRAM dump (hex, optional — enables mg/dL calibration)",
+          "us_sensor": "US sensor"
+        }
+      }
+    },
+    "error": {
+      "invalid_hex": "One of the hex values could not be parsed.",
+      "invalid_uid": "The UID must be at least 8 bytes.",
+      "invalid_patch_info": "The patch info must be at least 6 bytes.",
+      "invalid_fram": "The FRAM dump could not be decrypted into a valid calibration.",
+      "invalid_values": "The sensor values are not valid."
+    },
+    "abort": {
+      "already_configured": "This sensor is already configured."
+    }
+  },
+  "options": {
+    "step": {
+      "init": {
+        "title": "Glucose alarm thresholds",
+        "data": {
+          "low_threshold": "Low glucose threshold (mg/dL)",
+          "high_threshold": "High glucose threshold (mg/dL)"
+        }
+      }
+    }
+  },
+  "entity": {
+    "sensor": {
+      "glucose_mgdl": { "name": "Glucose" },
+      "glucose_mmoll": { "name": "Glucose (mmol/L)" },
+      "glucose_raw": { "name": "Glucose (raw)" },
+      "trend_rate": { "name": "Trend rate" },
+      "sensor_age": { "name": "Sensor age" }
+    },
+    "binary_sensor": {
+      "glucose_low": { "name": "Glucose low" },
+      "glucose_high": { "name": "Glucose high" }
+    }
+  }
+}

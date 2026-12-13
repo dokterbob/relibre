@@ -52,18 +52,13 @@ def decrypt_ble(uid: bytes, data: bytes) -> bytes:
     length or CRC mismatch.
     """
     data = bytes(data)
-    if len(data) < ENCRYPTED_PACKET_LEN:
+    if len(data) != ENCRYPTED_PACKET_LEN:
         raise DecryptionError(
-            f"BLE payload too short: {len(data)} bytes (need {ENCRYPTED_PACKET_LEN})"
+            f"BLE packet must be exactly {ENCRYPTED_PACKET_LEN} bytes, got {len(data)}"
         )
 
     ks = _build_keystream(uid, data[0], data[1])
     payload = data[2:]
-    if len(payload) > len(ks):
-        raise DecryptionError(
-            f"BLE payload too long: {len(payload)} bytes (keystream {len(ks)})"
-        )
-
     result = bytes(payload[i] ^ ks[i] for i in range(len(payload)))
 
     if crc16(result[:42]) != u16le(result[42], result[43]):

@@ -88,7 +88,7 @@ def decode_serial(uid: bytes) -> str:
     Returns an 11-character string beginning with ``'0'``.
     """
     if len(uid) < 6:
-        raise FramError("UID must be at least 6 bytes")
+        raise ValueError("UID must be at least 6 bytes")
     short = [uid[5], uid[4], uid[3], uid[2], uid[1], uid[0], 0, 0]
     bits = "".join(f"{b:08b}" for b in short)
     serial = "0"

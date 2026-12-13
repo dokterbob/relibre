@@ -17,6 +17,26 @@ TREND_MINUTE_OFFSETS = [0, 2, 4, 6, 7, 12, 15]
 _HISTORY_DELAY = 2
 
 
+def _trunc_div(a: int, b: int) -> int:
+    """Integer division truncating toward zero (matches Swift ``Int`` division).
+
+    Python's ``//`` floors toward negative infinity; the DiaBLE reference
+    truncates toward zero, which differs for a negative dividend (e.g.
+    ``wear_time`` 0 or 1 just after a session starts).
+    """
+    q = abs(a) // abs(b)
+    return q if (a >= 0) == (b >= 0) else -q
+
+
+def _round_half_away(x: float) -> int:
+    """Round half away from zero (matches Swift ``round``).
+
+    Python's built-in ``round`` is half-to-even; the reference rounds halves
+    away from zero, which differs only on exact ``.5`` boundaries.
+    """
+    return math.floor(x + 0.5) if x >= 0 else math.ceil(x - 0.5)
+
+
 def read_bits(buffer: bytes, byte_offset: int, bit_offset: int, bit_count: int) -> int:
     """LSB-first bit extraction (DiaBLE ``readBits``)."""
     if bit_count == 0:
@@ -77,7 +97,7 @@ def factory_glucose(
     v2 = T2[cal.i2 - 1]
     if v2 == 0:
         return None, None
-    value = round((g3 - v1) / v2)
+    value = _round_half_away((g3 - v1) / v2)
     return float(value), temperature
 
 
@@ -110,7 +130,7 @@ def parse_packet(
             minute_id = wear_time - TREND_MINUTE_OFFSETS[i]
             is_trend = True
         else:
-            minute_id = ((wear_time - _HISTORY_DELAY) // 15) * 15 - 15 * (i - 7)
+            minute_id = _trunc_div(wear_time - _HISTORY_DELAY, 15) * 15 - 15 * (i - 7)
             is_trend = False
 
         has_error = raw_glucose == 0
