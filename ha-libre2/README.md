@@ -32,7 +32,7 @@ itself and HACS installation will fail. Before a release:
 
 1. Publish `libre2-ble` to PyPI.
 2. Put this directory in its own repository (HACS expects `custom_components/` at the root).
-3. Replace `OWNER` in `manifest.json`.
+3. Name that repository `dokterbob/ha-libre2`, or update the links in `manifest.json`.
 
 Only Home Assistant 2026.10 has been tested.
 

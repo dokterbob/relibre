@@ -32,7 +32,17 @@ Code and tests are done; **nothing has been tried on a real sensor**. Still open
 1. A confirmed way to get the sensor's UID, patchInfo and unlock code (integration README,
    Step 1).
 2. mg/dL accuracy. The formula comes from a single source.
-3. Publishing: `libre2-ble` is not on PyPI, and `OWNER` in `manifest.json` is a placeholder.
+3. Publishing: `libre2-ble` is not on PyPI, and the `dokterbob/ha-libre2` repository that
+   `manifest.json` links to does not exist yet.
+
+## Development
+
+Dependencies are managed with [uv](https://docs.astral.sh/uv/). Run this in `libre2-ble/` or
+`ha-libre2/`:
+
+```bash
+uv run pytest
+```
 
 ## Architecture
 

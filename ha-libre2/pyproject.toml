@@ -1,0 +1,29 @@
+# Development environment only: Home Assistant installs the integration from
+# custom_components/ and takes its requirements from manifest.json.
+[project]
+name = "ha-libre2"
+version = "0.1.0"
+description = "FreeStyle Libre 2 (BLE) integration for Home Assistant"
+requires-python = ">=3.14.2"
+dependencies = ["libre2-ble"]
+
+[dependency-groups]
+dev = [
+  "pytest-homeassistant-custom-component",
+  # Imported by Home Assistant's bluetooth and usb components, but not pulled in above.
+  "aiousbwatcher",
+  "bleak",
+  "bleak-retry-connector",
+  "bluetooth-adapters",
+  "bluetooth-data-tools",
+  "dbus-fast",
+  "habluetooth",
+  "pyserial",
+  "serialx",
+]
+
+[tool.uv]
+package = false
+
+[tool.uv.sources]
+libre2-ble = { path = "../libre2-ble", editable = true }

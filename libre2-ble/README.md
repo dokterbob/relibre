@@ -12,8 +12,11 @@ Only **security generation 1** sensors are supported (most European Libre 2 and 
 
 ## Install
 
+Not published on PyPI yet. From a checkout, with [uv](https://docs.astral.sh/uv/):
+
 ```bash
-pip install -e .     # not published on PyPI yet
+uv sync
+uv run pytest
 ```
 
 Python ≥ 3.10, zero runtime dependencies.
