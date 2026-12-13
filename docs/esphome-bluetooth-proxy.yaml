@@ -1,0 +1,49 @@
+# Stock ESPHome Bluetooth Proxy for the Libre 2 integration.
+#
+# Flash this to an ESP32 (or RP2040/RP2350 — an *active-capable* board) placed
+# within BLE range of the cat/sensor. Advertisement-only proxies (BK72xx /
+# LN882x) will NOT work: the Libre 2 integration opens an active GATT
+# connection, writes the login payload and subscribes to notifications.
+#
+# No custom firmware or components are needed — active connections are the
+# default on ESP32. After flashing, Home Assistant auto-discovers the proxy;
+# adopt it, and the Libre 2 integration can then connect through it.
+
+esphome:
+  name: libre-proxy
+
+esp32:
+  board: esp32dev
+  framework:
+    type: esp-idf          # esp-idf is recommended for Bluetooth-proxy stability
+
+wifi:
+  ssid: !secret wifi_ssid
+  password: !secret wifi_password
+
+# Lets Home Assistant talk to the proxy.
+api:
+
+logger:
+
+ota:
+  - platform: esphome
+
+esp32_ble_tracker:
+  scan_parameters:
+    # Defaults are recommended; active scanning helps discovery.
+    active: true
+
+bluetooth_proxy:
+  active: true             # REQUIRED so HA can connect / write / notify.
+                           # (This is the default on ESP32; shown for clarity.)
+
+# Notes:
+# * Each kept-open connection uses one of the proxy's connection slots. ESP32
+#   defaults to 3 active connections — plenty for one sensor, but keep it in
+#   mind if you proxy several BLE devices.
+# * The Libre 2 streams to a SINGLE consumer for the sensor's life. Enabling
+#   streaming to Home Assistant takes the stream away from the phone app for
+#   that sensor (NFC scans still work). Test on a spare/expiring sensor first.
+# * The Home Assistant host's own Bluetooth adapter can replace this proxy if
+#   it is within BLE range of the cat.

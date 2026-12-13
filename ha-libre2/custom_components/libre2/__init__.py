@@ -2,8 +2,6 @@
 
 from __future__ import annotations
 
-import logging
-
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.const import Platform
 from homeassistant.core import HomeAssistant, callback
@@ -17,12 +15,8 @@ from .const import (
     CONF_UID,
     CONF_UNLOCK_CODE,
     CONF_UNLOCK_COUNT,
-    CONF_US_SENSOR,
-    DOMAIN,
 )
 from .device import Libre2Device
-
-_LOGGER = logging.getLogger(__name__)
 
 PLATFORMS: list[Platform] = [Platform.SENSOR, Platform.BINARY_SENSOR]
 
@@ -48,7 +42,6 @@ async def async_setup_entry(hass: HomeAssistant, entry: Libre2ConfigEntry) -> bo
         unlock_code=int(data[CONF_UNLOCK_CODE]),
         unlock_count=int(data[CONF_UNLOCK_COUNT]),
         calibration=_calibration_from_entry(data),
-        us_sensor=bool(data.get(CONF_US_SENSOR, False)),
     )
 
     @callback
@@ -66,9 +59,11 @@ async def async_setup_entry(hass: HomeAssistant, entry: Libre2ConfigEntry) -> bo
     )
     entry.runtime_data = device
 
-    await device.async_start()
+    # Deliberately no update listener: it would also fire when the unlock count is
+    # persisted, reloading (and so reconnecting) after every login. The options
+    # and reconfigure flows schedule their own reload.
     await hass.config_entries.async_forward_entry_setups(entry, PLATFORMS)
-    entry.async_on_unload(entry.add_update_listener(_async_update_listener))
+    await device.async_start()
     return True
 
 
@@ -78,10 +73,3 @@ async def async_unload_entry(hass: HomeAssistant, entry: Libre2ConfigEntry) -> b
     if unload_ok:
         await entry.runtime_data.async_stop()
     return unload_ok
-
-
-async def _async_update_listener(
-    hass: HomeAssistant, entry: Libre2ConfigEntry
-) -> None:
-    """Reload when options change (e.g. alarm thresholds)."""
-    await hass.config_entries.async_reload(entry.entry_id)

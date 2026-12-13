@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from libre2_ble import encrypt_ble
+from libre2_ble import crc16, encrypt_ble
 from libre2_ble.fram import decrypt_fram
 
 ADDRESS = "C8:7B:12:34:56:78"
@@ -31,6 +31,8 @@ def build_encrypted_fram(uid: bytes, patch_info: bytes, i2: int = 300) -> bytes:
     plain[3] = (value >> 8) & 0xFF
     # i4 at bits[0x150,8,0xe]; set a nonzero i4 so i4 != i3 for factory_glucose
     plain[0x150 + 1] = 0x10
+    for start, end in ((0, 24), (24, 320), (320, 344)):
+        plain[start : start + 2] = crc16(bytes(plain[start + 2 : end])).to_bytes(2, "little")
     return decrypt_fram(uid, patch_info, bytes(plain))
 
 

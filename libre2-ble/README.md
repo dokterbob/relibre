@@ -4,17 +4,16 @@ Pure-Python library for the **FreeStyle Libre 2** BLE/NFC protocol: decrypt the
 1-per-minute BLE streaming packets and the NFC FRAM image, and parse glucose +
 trend. No Home Assistant (or any other framework) dependency — just the protocol.
 
-It is a faithful port of the public, field-proven algorithms from the GPLv3
-projects **DiaBLE**, **xDrip+** and **Juggluco**. The Libre 2's BLE per-packet
-decryption and FRAM decryption are pure functions of the sensor UID plus
-hardcoded constants — there is **no Abbott server and no per-sensor activation
-secret** involved.
+It is a port of DiaBLE's implementation (GPLv3), checked against Juggluco's. Decryption is
+a pure function of the sensor UID plus public constants; no Abbott server is involved.
+
+Only **security generation 1** sensors are supported (most European Libre 2 and 2+).
+`security_generation(patch_info)` tells you which one you have.
 
 ## Install
 
 ```bash
-pip install libre2-ble            # once published
-pip install -e .                  # from a checkout
+pip install -e .     # not published on PyPI yet
 ```
 
 Python ≥ 3.10, zero runtime dependencies.
@@ -27,14 +26,14 @@ from libre2_ble import Libre2Sensor, CalibrationInfo
 sensor = Libre2Sensor(
     uid=bytes.fromhex("2ea6110000a407e0"),   # 8-byte sensor UID
     patch_info=bytes.fromhex("9d083001 5f00".replace(" ", "")),
-    unlock_code=42,        # the streaming unlock code chosen when enabling (e.g. Juggluco)
-    unlock_count=0,        # increments by 1 on every BLE connection
+    unlock_code=42,        # the streaming unlock code chosen when enabling
+    unlock_count=0,        # last used count; 0 if streaming was just enabled
     calibration=CalibrationInfo(i1=..., i2=..., i3=..., i4=..., i5=..., i6=...),
 )
 
-# 1. On connect, write this to the F001 (login) characteristic:
+# 1. Increment and persist the count, then write to F001 *with response*:
+sensor.unlock_count += 1
 payload = sensor.unlock_payload()
-sensor.unlock_count += 1            # persist the new count
 
 # 2. Subscribe to notifications on F002 and feed each assembled 46-byte packet:
 packet = sensor.decrypt_packet(notification_bytes)
@@ -47,15 +46,9 @@ GATT UUIDs are exported as `SERVICE_UUID` (`FDE3`), `WRITE_CHAR_UUID` (`F001`),
 
 ## Getting the per-sensor values
 
-The four secrets — **UID, patchInfo, unlock code, BLE MAC** — cannot be read from
-BLE advertisements and must be captured once over NFC when streaming is enabled.
-The easiest route for non-experts is the free Android app **Juggluco** (scan the
-fresh sensor once; read the values from its settings/export). See the integration
-repo's README and hardware runbook for the exact steps.
-
-A Libre 2 streams to a **single consumer** for the sensor's life: enabling
-streaming to your reader takes the stream away from the phone app (NFC scans still
-work). Test on a spare/expiring sensor first.
+You need the UID, the patchInfo read when streaming was enabled, the unlock code and the BLE
+MAC. See the [integration README](../ha-libre2/README.md) for what is known about obtaining
+them.
 
 ## mg/dL calibration needs FRAM
 
@@ -67,23 +60,18 @@ still returns self-consistent **raw** values but `value_mgdl` is `None`.
 
 ## Validation status (read this)
 
-This library reproduces the reference algorithms step-for-step and its constants
-are cross-checked across three independent implementations (see
-`../docs/P0-confirmed-facts.md`). The test suite covers:
+- **Cipher:** matches Juggluco's separately written C++ code on 2,000 random inputs (BLE
+  decryption, login payload, FRAM). Eight of those cases run in the test suite.
+- **CRC-16:** matches a known answer from xDrip+.
+- **mg/dL formula:** ported from DiaBLE only, with no known-answer test. Juggluco uses a
+  different, more elaborate algorithm.
+- **Live sensor:** never tested.
 
-- a **CRC-16 known-answer vector** from xDrip's unit tests;
-- **round-trip / property** tests (encrypt→decrypt and FRAM self-inverse) over
-  many random UIDs;
-- **structural** tests of bit-fields, timing and the calibration path.
-
-It has **not** been validated end-to-end against a live sensor in this build (no
-hardware was present). True glucose-accuracy confirmation — that a decrypted value
-matches the phone app for the same minute — is a hardware bring-up step documented
-in the integration repo's runbook. **Do not treat the mg/dL output as
-clinically validated.** This is a DIY tool, not a medical device.
+**Do not rely on the mg/dL output until you have compared it with another reader.** This is
+a DIY tool, not a medical device.
 
 ## License
 
-GPL-3.0-or-later. Derived from GPLv3 projects (DiaBLE, xDrip+, Juggluco). It uses
+GPL-3.0-or-later. Derived from DiaBLE and xDrip+, with test vectors from Juggluco (all GPLv3). It uses
 only constants and algorithms already published by those projects; it does not
 contain or redistribute any Abbott key, certificate or application code.

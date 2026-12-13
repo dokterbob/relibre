@@ -9,8 +9,8 @@ Typical use (in a Home Assistant coordinator)::
 
     sensor = Libre2Sensor(uid=..., patch_info=..., unlock_code=42,
                           unlock_count=0, calibration=cal)
-    payload = sensor.unlock_payload()      # write to WRITE_CHAR_UUID (F001)
-    sensor.unlock_count += 1               # persist after a successful connect
+    sensor.unlock_count += 1               # before every login; persist it
+    payload = sensor.unlock_payload()      # write to F001 *with response*
     ...                                    # subscribe NOTIFY_CHAR_UUID (F002)
     packet = sensor.decrypt_packet(notification_bytes)
     current = packet.current               # GlucoseReading
@@ -35,6 +35,8 @@ from .fram import (
     decode_serial,
     decrypt_fram,
     extract_calibration,
+    fram_checksums_valid,
+    security_generation,
     sensor_state_from_fram,
     validate_sensor_info,
 )
@@ -80,6 +82,8 @@ __all__ = [
     "decrypt_fram",
     "extract_calibration",
     "decode_serial",
+    "fram_checksums_valid",
+    "security_generation",
     "sensor_state_from_fram",
     "validate_sensor_info",
     "KEY",
@@ -95,12 +99,12 @@ class Libre2Sensor:
     """High-level handle bundling the per-sensor secrets and operations.
 
     All four secret fields come from the one-time NFC streaming-enable step
-    (e.g. Juggluco) and belong in the HA config entry, never in logs or source:
+    and belong in the HA config entry, never in logs or source:
 
     * ``uid``          — 8-byte sensor UID (bytes).
     * ``patch_info``   — 6-byte patchInfo (bytes).
     * ``unlock_code``  — 32-bit streaming unlock code chosen at enable (default 42).
-    * ``unlock_count`` — per-connection counter; increment after each connect.
+    * ``unlock_count`` — last used login counter; increment before each login.
     * ``calibration``  — FRAM-derived ``i1``..``i6`` (None → raw values only).
     """
 
@@ -121,7 +125,7 @@ class Libre2Sensor:
 
     @property
     def serial(self) -> str:
-        return decode_serial(self.uid)
+        return decode_serial(self.uid, self.patch_info[2] >> 4)
 
     def unlock_payload(self) -> bytes:
         """Login payload for the current ``unlock_count`` (write to F001)."""

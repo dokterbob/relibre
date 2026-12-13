@@ -21,10 +21,6 @@ dependencies = []
 [project.optional-dependencies]
 test = ["pytest>=7"]
 
-[project.urls]
-Homepage = "https://github.com/relibre/libre2-ble"
-Source = "https://github.com/relibre/libre2-ble"
-
 [tool.hatch.build.targets.wheel]
 packages = ["libre2_ble"]
 

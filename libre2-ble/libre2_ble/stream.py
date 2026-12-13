@@ -1,7 +1,8 @@
 """Libre 2 BLE streaming: per-packet decryption and the login unlock payload.
 
 Ported verbatim from DiaBLE ``Libre2.decryptBLE`` and
-``Libre2.streamingUnlockPayload`` (GPLv3), cross-checked against xDrip+.
+``Libre2.streamingUnlockPayload`` (GPLv3) and checked against vectors generated
+with Juggluco's independent C++ implementation (tests/test_juggluco_vectors.py).
 """
 
 from __future__ import annotations
@@ -91,12 +92,14 @@ def streaming_unlock_payload(
     """12-byte payload written to the F001 (BLE login) characteristic on connect.
 
     ``enable_time`` is the 32-bit streaming unlock code chosen when streaming
-    was enabled over NFC (DiaBLE names this parameter ``enableTime``; it is the
-    same value as the NFC ``enableStreaming`` command's unlock code — e.g.
-    Juggluco's exported "unlock code"). ``unlock_count`` increments by one on
-    every BLE connection (Juggluco's "count" / xDrip's ``connectionIndex``).
+    was enabled over NFC (DiaBLE names the parameter ``enableTime`` but passes
+    ``streamingUnlockCode``). ``unlock_count`` must be incremented *before* each
+    login, so the first login after enabling uses 1. ``patch_info`` is the value
+    read when streaming was enabled, which can differ from later reads.
+    The payload is written *with response*, before subscribing to F002.
     """
-    time = (enable_time + unlock_count) & 0xFFFFFFFF
+    # The counter is a UInt16 in both DiaBLE and Juggluco.
+    time = (enable_time + (unlock_count & 0xFFFF)) & 0xFFFFFFFF
     b = [time & 0xFF, (time >> 8) & 0xFF, (time >> 16) & 0xFF, (time >> 24) & 0xFF]
 
     ad = useful_function(uid, SUBCMD_ACTIVATE, SECRET)

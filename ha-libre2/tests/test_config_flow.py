@@ -106,4 +106,57 @@ async def test_bluetooth_discovery_leads_to_user_form(hass: HomeAssistant) -> No
     result = await flow.async_step_bluetooth(info)  # type: ignore[arg-type]
     assert result["type"] is FlowResultType.FORM
     assert result["step_id"] == "user"
-    assert flow._discovered_address == ADDRESS
+    assert flow._address == ADDRESS
+
+
+@pytest.mark.parametrize(
+    ("field", "value", "error"),
+    [
+        ("uid", UID[::-1].hex(), "invalid_uid"),
+        ("patch_info", "2b0a39080000", "unsupported_sensor"),  # generation 2
+        ("patch_info", "9d08", "invalid_patch_info"),
+        ("address", "nope", "invalid_address"),
+        ("fram", "00" * 344, "invalid_fram"),
+        # A dump from another sensor must not be accepted as calibration.
+        ("fram", build_encrypted_fram(bytes.fromhex("0102030405a407e0"), PATCH_INFO).hex(), "invalid_fram"),
+    ],
+)
+async def test_rejects_bad_values(hass: HomeAssistant, field, value, error) -> None:
+    result = await hass.config_entries.flow.async_init(
+        DOMAIN, context={"source": SOURCE_USER}
+    )
+    result = await hass.config_entries.flow.async_configure(
+        result["flow_id"], {**VALID_USER_INPUT, field: value}
+    )
+    assert result["errors"] == {field: error}
+
+
+async def test_fram_with_its_own_patch_info(hass: HomeAssistant) -> None:
+    other = bytes.fromhex("9d083001aabb")
+    result = await hass.config_entries.flow.async_init(
+        DOMAIN, context={"source": SOURCE_USER}
+    )
+    result = await hass.config_entries.flow.async_configure(
+        result["flow_id"],
+        {
+            **VALID_USER_INPUT,
+            "fram": build_encrypted_fram(UID, other).hex(),
+            "fram_patch_info": other.hex(),
+        },
+    )
+    assert result["data"]["calibration"]["i2"] == 300
+    assert result["data"]["patch_info"] == PATCH_INFO.hex()
+
+
+async def test_options_require_low_below_high(hass: HomeAssistant) -> None:
+    entry = MockConfigEntry(domain=DOMAIN, unique_id=ADDRESS)
+    entry.add_to_hass(hass)
+    result = await hass.config_entries.options.async_init(entry.entry_id)
+    result = await hass.config_entries.options.async_configure(
+        result["flow_id"], {"low_threshold": 200, "high_threshold": 70}
+    )
+    assert result["errors"] == {"base": "low_not_below_high"}
+    result = await hass.config_entries.options.async_configure(
+        result["flow_id"], {"low_threshold": 80, "high_threshold": 200}
+    )
+    assert result["type"] is FlowResultType.CREATE_ENTRY

@@ -2,8 +2,8 @@
 
 Ported verbatim from the GPLv3 reference implementation in DiaBLE
 (``DiaBLE/Libre2.swift``, ``DiaBLE/Libre.swift``, ``DiaBLE/Extensions.swift``)
-and cross-checked against xDrip+ (``LibreUtils.java``) and Juggluco. All
-arithmetic is modulo 2**16 on 16-bit words unless noted.
+and checked against Juggluco's C++ implementation; the CRC also matches xDrip+
+(``LibreUtils.java``). All arithmetic is modulo 2**16 on 16-bit words unless noted.
 
 Byte-order note (confirmed against ``DiaBLE/Extensions.swift``):
   * Swift ``UInt16(_ high: UInt8, _ low: UInt8)`` == ``(high << 8) | low``

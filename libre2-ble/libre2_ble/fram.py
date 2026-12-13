@@ -7,12 +7,13 @@ Used for offline validation and for extracting the per-sensor calibration
 
 from __future__ import annotations
 
-from .crypto import prepare_variables, process_crypto, u16hl
+from .crypto import crc16, prepare_variables, process_crypto, u16hl, u16le
 from .models import CalibrationInfo, SensorState
 from .parser import read_bits
 
 FRAM_BLOCKS = 43
 FRAM_MIN_LEN = FRAM_BLOCKS * 8  # 344 bytes
+_FRAM_REGIONS = ((0, 24), (24, 320), (320, 344))  # each starts with its CRC-16
 
 # Base-32 alphabet used by Abbott serial-number encoding (xDrip decodeSerialNumber).
 _SERIAL_ALPHABET = "0123456789ACDEFGHJKLMNPQRTUVWXYZ"
@@ -53,10 +54,25 @@ def decrypt_fram(
     return bytes(out)
 
 
+def fram_checksums_valid(fram: bytes) -> bool:
+    """Check the header, body and footer CRCs of a *decrypted* FRAM image."""
+    return len(fram) >= FRAM_MIN_LEN and all(
+        crc16(fram[start + 2 : end]) == u16le(fram[start], fram[start + 1])
+        for start, end in _FRAM_REGIONS
+    )
+
+
 def extract_calibration(fram: bytes) -> CalibrationInfo:
-    """Read the ``i1``..``i6`` factory calibration from a *decrypted* FRAM image."""
+    """Read the ``i1``..``i6`` factory calibration from a *decrypted* FRAM image.
+
+    Raises :class:`FramError` if any FRAM checksum fails. A wrong UID or
+    patchInfo decrypts to noise, and noise would otherwise be accepted as a
+    calibration and yield plausible-looking but wrong glucose values.
+    """
     if len(fram) < FRAM_MIN_LEN:
         raise FramError(f"FRAM too short: {len(fram)} bytes (need {FRAM_MIN_LEN})")
+    if not fram_checksums_valid(fram):
+        raise FramError("FRAM checksum mismatch (wrong UID, patchInfo or dump)")
 
     i1 = read_bits(fram, 2, 0, 3)
     i2 = read_bits(fram, 2, 3, 0xA)
@@ -82,16 +98,30 @@ def sensor_state_from_fram(fram: bytes) -> SensorState:
     return SensorState.from_byte(fram[4])
 
 
-def decode_serial(uid: bytes) -> str:
-    """Decode the printed sensor serial from the 8-byte UID (xDrip algorithm).
+def security_generation(patch_info: bytes) -> int:
+    """Security generation from patchInfo byte 2 (Juggluco, DiaBLE); 0 = unknown.
 
-    Returns an 11-character string beginning with ``'0'``.
+    Only generation 1 uses the BLE login and cipher implemented here.
+    """
+    family, variant = patch_info[2] >> 4, patch_info[2] & 0x0F
+    if family == 3:
+        return 1 if variant < 9 else 2
+    if family == 7:
+        return 1 if variant < 4 else 2
+    return 0
+
+
+def decode_serial(uid: bytes, family: int = 0) -> str:
+    """Decode the 11-character sensor serial from the 8-byte UID.
+
+    The first character is the sensor family (``patch_info[2] >> 4``, 3 for
+    Libre 2); the rest is xDrip's ``decodeSerialNumber`` encoding.
     """
     if len(uid) < 6:
         raise ValueError("UID must be at least 6 bytes")
     short = [uid[5], uid[4], uid[3], uid[2], uid[1], uid[0], 0, 0]
     bits = "".join(f"{b:08b}" for b in short)
-    serial = "0"
+    serial = str(family)
     for i in range(10):
         chunk = bits[5 * i : 5 * i + 5]
         serial += _SERIAL_ALPHABET[int(chunk, 2)]

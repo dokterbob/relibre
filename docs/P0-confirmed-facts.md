@@ -32,11 +32,19 @@ restarting the client would recover only the generic BLE/NFC Java classes alread
 by string search — not the UUIDs/constants/subcommands. Defeating PairIP's native packing is
 out of scope (plan "Boundaries"). So escalation was correctly skipped.
 
-**Consequence for G1:** the authoritative source for the exact values is the set of three
-independent, field-proven open-source implementations (DiaBLE, xDrip+, Juggluco), which agree
-with each other. Appendix A is derived from DiaBLE. We therefore confirmed every value against
-the **actual DiaBLE source** (GPLv3), fetched to `docs/reference-src/` (verbatim, read-only).
-True end-to-end calibration correctness remains a **P4** (live-sensor) item.
+**Consequence for G1:** the app confirmed none of the protocol values. They come from
+open-source implementations instead:
+
+| Source | What was actually checked |
+| --- | --- |
+| DiaBLE | Everything below was ported from it. |
+| Juggluco (`81f5968`) | Its C++ cipher was compiled and compared with this library on 2,000 random inputs: BLE decryption, login payload, and FRAM in EU and US modes all match. Eight cases are kept as a test. |
+| xDrip+ | CRC-16 and the serial-number encoding only. Its Libre 2 cipher is not in the files reviewed. |
+
+DiaBLE and Juggluco both credit ivalkou/LibreTools, so they share an origin. Agreement
+shows this port is faithful, not that the protocol was verified on a live sensor here.
+
+**Not cross-checked:** the mg/dL formula (see below).
 
 ## Confirmed facts (from `docs/reference-src/DiaBLE_*.swift`)
 
@@ -91,15 +99,32 @@ The BLE stream carries **raw** values. DiaBLE converts Libre-2 BLE values with
   `g1 = 65*(raw - i3)/(i4 - i3)`; `g2 = 1.045^(32.5 - temp)`; `g3 = g1*g2`;
   `value = round((g3 - t1[i2-1]) / t2[i2-1])` with two fixed lookup tables `t1`,`t2`.
 
-**Therefore:** accurate mg/dL requires the FRAM calibration captured once (NFC) during the
-Juggluco enable step. Without it the library can emit only raw values. This matches the
+**Therefore:** accurate mg/dL requires the FRAM calibration captured once (NFC). Without it the library can emit only raw values. This matches the
 plan's flagged limitation and is a **G2 flag / P4 verification** item.
 
 ## FRAM decrypt arg (EU vs US) — `.nl` ⇒ EU
 `decryptFRAM` getArg: Libre 2 (EU) = `UInt16(info[5],info[4]) ^ 0x44`; US 14-day = `0xcadc`
 for blocks `<3` or `>=40` else `UInt16(info[5],info[4])`. Package is `.nl` ⇒ **EU** ⇒ `^0x44`.
 
+The FRAM holds three CRC-protected regions (bytes 0-23, 24-319, 320-343). The library
+refuses to extract a calibration unless all three pass, because a wrong UID or patchInfo
+would otherwise decrypt to a plausible-looking but wrong calibration.
+
+Juggluco does **not** use this formula. It runs a longer pipeline that also depends on
+earlier readings. Expect mg/dL here to differ from Juggluco and from Abbott's app.
+
+### BLE login (`DiaBLE_BluetoothDelegate.swift:533-539, 655`)
+- Increment the unlock count **first**, so the first login after enabling uses 1.
+- Write the payload to `F001` **with response**, then subscribe to `F002`.
+- The `enableTime` parameter is the streaming unlock code.
+- Use the patchInfo read **when streaming was enabled** (`activeSensorInitialPatchInfo`).
+  It can differ from later reads, including the one belonging to a FRAM dump.
+
+### Supported sensors
+Only security generation 1: patchInfo byte 2 in `0x30`-`0x38` or `0x70`-`0x73`. Generation 2
+sensors (US Libre 2 and others) use a different login and cipher. The US 14-day sensor is
+scan-only according to Juggluco's source, so it has no BLE stream.
+
 ## Reconciliation with Appendix A
-All Appendix-A values match the DiaBLE source exactly. The only item Appendix A flagged as
-"verify" — the `UInt16(a,b)` byte order — is resolved above (first arg = high byte). No
-conflicts. **Gate G1: PASS.**
+The algorithms match Appendix A. It did not cover the login order, the write type or the
+generation limit. **Gate G1: PASS**, with the APK contributing only architecture.

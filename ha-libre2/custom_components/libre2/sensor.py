@@ -14,7 +14,6 @@ from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
 from libre2_ble import trend_rate_mgdl_per_min
 
 from . import Libre2ConfigEntry
-from .const import MGDL_PER_MMOLL
 from .device import Libre2Device
 from .entity import Libre2Entity
 

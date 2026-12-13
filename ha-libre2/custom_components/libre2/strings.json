@@ -4,28 +4,44 @@
     "step": {
       "user": {
         "title": "FreeStyle Libre 2 sensor",
-        "description": "Enter the per-sensor values captured when you enabled BLE streaming over NFC (e.g. with Juggluco). Address: {address}. These are stored only in this device's configuration.",
+        "description": "Enter the values captured when BLE streaming was enabled over NFC. Address: {address}. They are stored in Home Assistant's configuration.",
         "data": {
           "address": "BLE MAC address",
           "name": "Name",
           "uid": "Sensor UID (hex, 8 bytes)",
-          "patch_info": "Patch info (hex, 6 bytes)",
+          "patch_info": "Patch info when streaming was enabled (hex, 6 bytes)",
           "unlock_code": "Streaming unlock code",
-          "unlock_count": "Unlock count",
-          "fram": "Encrypted FRAM dump (hex, optional — enables mg/dL calibration)",
-          "us_sensor": "US sensor"
+          "unlock_count": "Last used unlock count (0 if streaming was just enabled)",
+          "fram": "Encrypted FRAM dump (hex, 344 bytes, optional, needed for mg/dL)",
+          "fram_patch_info": "Patch info read with the FRAM dump (only if different)"
+        }
+      },
+      "reconfigure": {
+        "title": "Update sensor values",
+        "description": "Correct the sensor values, raise the unlock count, or add a FRAM dump. Leaving the FRAM dump empty keeps the current calibration.",
+        "data": {
+          "name": "Name",
+          "uid": "Sensor UID (hex, 8 bytes)",
+          "patch_info": "Patch info when streaming was enabled (hex, 6 bytes)",
+          "unlock_code": "Streaming unlock code",
+          "unlock_count": "Last used unlock count (0 if streaming was just enabled)",
+          "fram": "Encrypted FRAM dump (hex, 344 bytes, optional, needed for mg/dL)",
+          "fram_patch_info": "Patch info read with the FRAM dump (only if different)"
         }
       }
     },
     "error": {
-      "invalid_hex": "One of the hex values could not be parsed.",
-      "invalid_uid": "The UID must be at least 8 bytes.",
-      "invalid_patch_info": "The patch info must be at least 6 bytes.",
-      "invalid_fram": "The FRAM dump could not be decrypted into a valid calibration.",
-      "invalid_values": "The sensor values are not valid."
+      "invalid_address": "Enter a MAC address like AA:BB:CC:DD:EE:FF.",
+      "invalid_uid": "The UID must be 8 hex bytes ending in E0. If yours starts with E0, reverse the byte order.",
+      "invalid_patch_info": "The patch info must be exactly 6 hex bytes.",
+      "unsupported_sensor": "This sensor type is not supported. Only first-generation (mostly European) Libre 2 sensors use this protocol.",
+      "invalid_unlock_code": "The unlock code must fit in 32 bits.",
+      "invalid_unlock_count": "The unlock count must be below 65535.",
+      "invalid_fram": "The FRAM dump failed its checksum. Check the dump, the UID and the patch info read with it."
     },
     "abort": {
-      "already_configured": "This sensor is already configured."
+      "already_configured": "This sensor is already configured.",
+      "reconfigure_successful": "The sensor values were updated."
     }
   },
   "options": {
@@ -37,19 +53,36 @@
           "high_threshold": "High glucose threshold (mg/dL)"
         }
       }
+    },
+    "error": {
+      "low_not_below_high": "The low threshold must be below the high threshold."
     }
   },
   "entity": {
     "sensor": {
-      "glucose_mgdl": { "name": "Glucose" },
-      "glucose_mmoll": { "name": "Glucose (mmol/L)" },
-      "glucose_raw": { "name": "Glucose (raw)" },
-      "trend_rate": { "name": "Trend rate" },
-      "sensor_age": { "name": "Sensor age" }
+      "glucose_mgdl": {
+        "name": "Glucose"
+      },
+      "glucose_mmoll": {
+        "name": "Glucose (mmol/L)"
+      },
+      "glucose_raw": {
+        "name": "Glucose (raw)"
+      },
+      "trend_rate": {
+        "name": "Trend rate"
+      },
+      "sensor_age": {
+        "name": "Sensor age"
+      }
     },
     "binary_sensor": {
-      "glucose_low": { "name": "Glucose low" },
-      "glucose_high": { "name": "Glucose high" }
+      "glucose_low": {
+        "name": "Glucose low"
+      },
+      "glucose_high": {
+        "name": "Glucose high"
+      }
     }
   }
 }

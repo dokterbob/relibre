@@ -35,8 +35,8 @@ class CalibrationInfo:
     """Per-sensor factory calibration extracted from decrypted FRAM.
 
     These values (``i1``..``i6``) are required to convert raw BLE glucose
-    values to mg/dL. They are captured once over NFC when streaming is enabled
-    (e.g. by Juggluco) and must be supplied to the parser.
+    values to mg/dL. They come from an NFC FRAM dump and must be supplied to the
+    parser.
     """
 
     i1: int = 0

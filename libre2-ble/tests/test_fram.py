@@ -7,9 +7,12 @@ import pytest
 from libre2_ble import (
     CalibrationInfo,
     FramError,
+    Libre2Sensor,
+    crc16,
     decode_serial,
     decrypt_fram,
     extract_calibration,
+    security_generation,
     validate_sensor_info,
 )
 
@@ -51,6 +54,10 @@ def test_extract_calibration_reads_fields():
     v = 5 | (3 << 3)
     fram[2] = v & 0xFF
     fram[3] = (v >> 8) & 0xFF
+    with pytest.raises(FramError):  # checksums not set yet
+        extract_calibration(bytes(fram))
+    for start, end in ((0, 24), (24, 320), (320, 344)):
+        fram[start : start + 2] = crc16(bytes(fram[start + 2 : end])).to_bytes(2, "little")
     cal = extract_calibration(bytes(fram))
     assert cal.i1 == 5
     assert cal.i2 == 3
@@ -89,3 +96,15 @@ def test_validate_sensor_info_vector():
     assert validate_sensor_info(bytes(10)) is False
     buf[10] = 0x00
     assert validate_sensor_info(bytes(buf)) is False
+
+
+def test_serial_uses_sensor_family():
+    assert Libre2Sensor(uid=UID, patch_info=PATCH_INFO).serial.startswith("3")
+
+
+@pytest.mark.parametrize(
+    ("type_byte", "generation"),
+    [(0x30, 1), (0x31, 1), (0x38, 1), (0x39, 2), (0x3A, 2), (0x70, 1), (0x74, 2), (0x00, 0)],
+)
+def test_security_generation(type_byte, generation):
+    assert security_generation(bytes([0, 0, type_byte, 1, 0, 0])) == generation
